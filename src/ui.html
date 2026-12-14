@@ -1,0 +1,1549 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Disk Map</title>
+<style>
+  /* --chrome must match kDarkChrome / kLightChrome in main.cpp: the window shows it before the page. */
+  :root {
+    color-scheme: dark;
+    --chrome: #17191e;
+    --surface: #1f2229;
+    --popup: #262a32;
+    --popup-line: #363b46;
+    --line: #2b2f37;
+    --hover: #2c3039;
+    --press: #343944;
+    --field: #1a1d23;
+    --ink: #e4e7ec;
+    --ink-2: #c3c9d4;
+    --muted: #8a909b;
+    --faint: #5f6570;
+    --accent: #4c9bf0;
+    --accent-soft: rgb(76 155 240 / .16);
+    --bad: #eb6263;
+    --shadow: 0 10px 28px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .35);
+    /* the map: gaps, folder bodies by depth, title strips, folders not opened, small items */
+    --map-gap: #121418;
+    --map-body: #1b1e24;
+    --map-body-2: #22262d;
+    --map-head: #2d323c;
+    --map-head-2: #282c35;
+    --map-folder: #3b414c;
+    --map-group: #2a2e36;
+    --map-hatch: rgb(255 255 255 / .09);
+    --map-dim: rgb(18 20 24 / .72);
+  }
+  :root.light {
+    color-scheme: light;
+    --chrome: #eef0f3;
+    --surface: #ffffff;
+    --popup: #ffffff;
+    --popup-line: #d9dde3;
+    --line: #e2e5ea;
+    --hover: #e9ecf0;
+    --press: #dfe3e8;
+    --field: #f7f8fa;
+    --ink: #1c1f24;
+    --ink-2: #3a4049;
+    --muted: #686f7b;
+    --faint: #a0a6b0;
+    --accent: #1f6fd1;
+    --accent-soft: rgb(31 111 209 / .12);
+    --bad: #cf3a3b;
+    --shadow: 0 10px 28px rgb(0 0 0 / .14), 0 1px 3px rgb(0 0 0 / .12);
+    --map-gap: #ffffff;
+    --map-body: #f3f5f8;
+    --map-body-2: #e9edf2;
+    --map-head: #dde2e9;
+    --map-head-2: #e4e8ee;
+    --map-folder: #c9cfd8;
+    --map-group: #e3e6eb;
+    --map-hatch: rgb(0 0 0 / .08);
+    --map-dim: rgb(255 255 255 / .74);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  html:not(.ready) body { opacity: 0; }  /* until "init" says which theme: the window's color shows */
+  body {
+    overflow: hidden; background: var(--surface); color: var(--ink); cursor: default; user-select: none;
+    font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  .ico { font: normal 14px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+  .grow { flex: 1; }
+  .num { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  /* ---- top bar ---- */
+  #bar { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; background: var(--chrome);
+    border-bottom: 1px solid var(--line); min-width: 0; }
+  .icon-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px;
+    background: none; color: var(--ink-2); }
+  .icon-btn:hover { background: var(--hover); }
+  .icon-btn:active { background: var(--press); }
+  .icon-btn.on { color: var(--accent); }
+  #crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; gap: 2px; flex: 0 1 auto; }
+  .crumb { flex: 0 1 auto; min-width: 28px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    border: 0; background: none; padding: 4px 6px; border-radius: 5px; color: var(--ink-2); }
+  .crumb:hover { background: var(--hover); color: var(--ink); }
+  .crumb.here { flex: 0 0 auto; max-width: 320px; color: var(--ink); font-weight: 600; pointer-events: none; }
+  .crumb-sep { flex: none; color: var(--faint); font-size: 10px; }
+  #view-size { flex: none; margin-left: 6px; color: var(--muted); white-space: nowrap; }
+  .seg { flex: none; display: flex; padding: 2px; border-radius: 7px; background: var(--field); border: 1px solid var(--line); }
+  .seg button { border: 0; background: none; padding: 3px 10px; border-radius: 5px; color: var(--muted); white-space: nowrap; }
+  .seg button:hover { color: var(--ink); }
+  .seg button.on { background: var(--hover); color: var(--ink); }
+
+  #main { flex: 1; position: relative; min-height: 0; display: flex; }
+
+  /* ---- home: drives ---- */
+  #home { flex: 1; overflow: auto; padding: 40px 48px; }
+  #home h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+  #home .hint { margin: 0 0 24px; color: var(--muted); }
+  #home-error { margin: -8px 0 20px; padding: 8px 12px; border-radius: 6px; background: rgb(235 98 99 / .12); color: var(--bad); }
+  #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; max-width: 1100px; }
+  .card { display: grid; grid-template-columns: 36px 1fr; gap: 4px 12px; align-items: center; text-align: left;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); min-width: 0; }
+  .card:hover { background: var(--hover); border-color: var(--popup-line); }
+  .card:active { background: var(--press); }
+  .card .ico { grid-row: span 3; font-size: 28px; color: var(--ink-2); align-self: start; padding-top: 2px; }
+  .card .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .meter > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .meter.low > i { background: var(--bad); }
+  .loading { color: var(--muted); padding: 14px 4px; }
+
+  /* ---- scanning ---- */
+  #scanning { position: absolute; inset: 0; display: grid; place-items: center; z-index: 5; background: var(--surface); }
+  #scanning.over { background: rgb(0 0 0 / .35); }
+  :root.light #scanning.over { background: rgb(255 255 255 / .55); }
+  #scan-card { width: min(560px, calc(100% - 48px)); padding: 24px 28px; border-radius: 12px; background: var(--popup);
+    border: 1px solid var(--popup-line); box-shadow: var(--shadow); }
+  #scan-title { margin: 0; font-size: 13px; color: var(--muted); }
+  #scan-path { margin: 2px 0 18px; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #scan-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+  #scan-stats b { display: block; font-size: 20px; font-weight: 600; }
+  #scan-stats span { color: var(--muted); font-size: 12px; }
+  #scan-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-bottom: 10px; }
+  #scan-bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .2s; }
+  #scan-bar.unknown > i { width: 30%; animation: sweep 1.4s ease-in-out infinite; }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  #scan-current { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 18px; }
+  #scan-foot { display: flex; align-items: center; margin-top: 14px; color: var(--muted); }
+  .btn { border: 1px solid var(--popup-line); background: var(--field); padding: 5px 16px; border-radius: 6px; }
+  .btn:hover { background: var(--hover); }
+  .btn:active { background: var(--press); }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+  /* ---- map ---- */
+  #mapview { flex: 1; display: flex; min-width: 0; }
+  #mapwrap { flex: 1; position: relative; min-width: 0; overflow: hidden; background: var(--map-gap); }
+  #mapwrap canvas { position: absolute; left: 0; top: 0; }
+  #overlay { outline: none; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+  #tip { position: absolute; z-index: 3; pointer-events: none; max-width: 360px; padding: 8px 10px; border-radius: 8px;
+    background: var(--popup); border: 1px solid var(--popup-line); box-shadow: var(--shadow); font-size: 12px; }
+  #tip b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tip-line { display: flex; gap: 8px; align-items: center; color: var(--ink-2); }
+  .tip-line.muted { color: var(--muted); }
+  .tip-line.warn { color: var(--bad); }
+  .sw { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+
+  /* ---- side panel ---- */
+  #side { flex: none; width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--surface); min-height: 0; }
+  .tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; background: none; padding: 6px 10px 8px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+  #side-head { flex: none; padding: 12px 14px 8px; }
+  #side-head .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #side-head .sub { color: var(--muted); font-size: 12px; }
+  #side-head .meter { margin: 8px 0 2px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+  .legend span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+  .legend em { font-style: normal; color: var(--muted); }
+  #list { flex: 1; overflow: auto; padding: 0 6px 10px; }
+  .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center;
+    padding: 5px 8px 7px; border-radius: 6px; }
+  .row:hover, .row.hot { background: var(--hover); }
+  .row.sel { background: var(--accent-soft); }
+  .row .ico { font-size: 13px; color: var(--muted); text-align: center; }
+  .row .sw { justify-self: center; }
+  .row .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .nm small { color: var(--muted); margin-left: 6px; }
+  .row .sz { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+  .row .bar { position: absolute; left: 32px; right: 8px; bottom: 2px; height: 2px; border-radius: 1px; background: var(--line); }
+  .row .bar > i { display: block; height: 100%; border-radius: 1px; background: var(--muted); }
+  .row.dim .nm { color: var(--muted); }
+  .more { padding: 8px; color: var(--muted); font-size: 12px; text-align: center; }
+
+  /* ---- status bar ---- */
+  #status { flex: none; display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 12px; background: var(--chrome);
+    border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 0; }
+  #status-left { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #status-right { display: flex; gap: 12px; align-items: center; flex: none; }
+  .warn { color: var(--bad); }
+
+  /* ---- menu and dialog ---- */
+  #menu { position: fixed; z-index: 20; min-width: 200px; padding: 4px; border-radius: 8px; background: var(--popup);
+    border: 1px solid var(--popup-line); box-shadow: var(--shadow); }
+  #menu button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 6px 10px;
+    border-radius: 5px; text-align: left; }
+  #menu button:hover { background: var(--hover); }
+  #menu button .ico { width: 16px; color: var(--muted); font-size: 13px; }
+  #menu hr { border: 0; border-top: 1px solid var(--popup-line); margin: 4px 2px; }
+  #dialog-back { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgb(0 0 0 / .35); }
+  #dialog { width: min(460px, calc(100% - 40px)); padding: 20px 22px; border-radius: 12px; background: var(--popup);
+    border: 1px solid var(--popup-line); box-shadow: var(--shadow); }
+  #dialog h2 { margin: 0 0 14px; font-size: 16px; font-weight: 600; }
+  .field { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .field select { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--popup-line); background: var(--field); }
+  #howto { margin: 14px 0 0; padding: 12px 0 0 18px; border-top: 1px solid var(--popup-line); color: var(--ink-2); font-size: 12px; }
+  #howto li { margin-bottom: 3px; }
+  #dialog-foot { display: flex; align-items: center; margin-top: 16px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <button id="home-btn" class="icon-btn" tabindex="-1" data-tip="homeTip"><span class="ico">&#xE80F;</span></button>
+    <nav id="crumbs"></nav>
+    <span id="view-size" class="num"></span>
+    <span class="grow"></span>
+    <div id="mode" class="seg" data-tip="modeTip">
+      <button data-mode="alloc" tabindex="-1" data-t="onDisk"></button>
+      <button data-mode="size" tabindex="-1" data-t="fileSize"></button>
+    </div>
+    <button id="rescan-btn" class="icon-btn" tabindex="-1" data-tip="rescanAll"><span class="ico">&#xE72C;</span></button>
+    <button id="panel-btn" class="icon-btn" tabindex="-1" data-tip="togglePanel"><span class="ico">&#xE8A0;</span></button>
+    <button id="settings-btn" class="icon-btn" tabindex="-1" data-tip="settings"><span class="ico">&#xE713;</span></button>
+  </header>
+  <main id="main">
+    <section id="home" hidden>
+      <h1 data-t="homeTitle"></h1>
+      <p class="hint" data-t="homeHint"></p>
+      <div id="home-error" hidden></div>
+      <div id="cards"></div>
+    </section>
+    <section id="mapview" hidden>
+      <div id="mapwrap">
+        <canvas id="map"></canvas>
+        <canvas id="overlay" tabindex="0"></canvas>
+        <div id="empty" hidden data-t="emptyFolder"></div>
+        <div id="tip" hidden></div>
+      </div>
+      <aside id="side">
+        <div class="tabs">
+          <button data-tab="contents" tabindex="-1" data-t="contents"></button>
+          <button data-tab="types" tabindex="-1" data-t="types"></button>
+        </div>
+        <div id="side-head"></div>
+        <div id="list"></div>
+      </aside>
+    </section>
+    <section id="scanning" hidden>
+      <div id="scan-card">
+        <p id="scan-title"></p>
+        <p id="scan-path"></p>
+        <div id="scan-stats">
+          <div><b id="scan-files" class="num">0</b><span data-t="foundFiles"></span></div>
+          <div><b id="scan-dirs" class="num">0</b><span data-t="foundFolders"></span></div>
+          <div><b id="scan-size" class="num">0 B</b><span data-t="foundSize"></span></div>
+        </div>
+        <div id="scan-bar"><i></i></div>
+        <div id="scan-current"></div>
+        <div id="scan-foot"><span id="scan-time" class="num grow"></span><button id="scan-stop" class="btn" data-t="stop"></button></div>
+      </div>
+    </section>
+  </main>
+  <footer id="status"><span id="status-left" class="grow"></span><span id="status-right"></span></footer>
+</div>
+<div id="menu" hidden></div>
+<div id="dialog-back" hidden>
+  <div id="dialog" role="dialog">
+    <h2 data-t="settings"></h2>
+    <label class="field"><span data-t="theme"></span>
+      <select id="set-theme"><option value="system" data-t="themeSystem"></option><option value="dark" data-t="themeDark"></option><option value="light" data-t="themeLight"></option></select></label>
+    <label class="field"><span data-t="language"></span>
+      <select id="set-lang"><option value="auto" data-t="langSystem"></option><option value="en">English</option><option value="zh-TW">繁體中文</option></select></label>
+    <ul id="howto"></ul>
+    <div id="dialog-foot"><span id="version" class="grow"></span><button id="dialog-close" class="btn" data-t="close"></button></div>
+  </div>
+</div>
+<script>
+'use strict';
+
+// ---------- core (pure: no DOM) ----------
+// tests/core.test.js cuts out the code between this line and the "page" one below: keep both lines.
+
+const DEFAULTS = { theme: 'system', lang: 'auto', mode: 'alloc', panel: true, tab: 'contents' };
+const MIN_AREA = 6;       // px²: anything smaller isn't drawn, it joins its folder's small items
+const MAX_NODES = 25000;  // boxes in one view at most
+const HEAD = 18;          // a folder's title strip, px
+const GAP = 1;            // between neighbours, px
+
+// The saved settings, with anything unknown or missing put back to its default.
+function cleanSettings(saved) {
+  const s = { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
+  if (!['system', 'dark', 'light'].includes(s.theme)) s.theme = DEFAULTS.theme;
+  if (s.lang !== 'auto' && !Object.hasOwn(LANGS, s.lang)) s.lang = DEFAULTS.lang;
+  if (!['alloc', 'size'].includes(s.mode)) s.mode = DEFAULTS.mode;
+  if (!['contents', 'types'].includes(s.tab)) s.tab = DEFAULTS.tab;
+  s.panel = s.panel !== false;
+  return s;
+}
+
+// ---- words: everything the page says, in each language it speaks ----
+// settings.lang picks one; 'auto' takes the one main.cpp picks from Windows' preferred languages.
+// Every language has every key (tests/core.test.js checks). A function takes what goes in the words.
+const LANGS = { en: 'English', 'zh-TW': '繁體中文' };  // each in its own language
+const WORDS = {
+  en: {
+    appName: 'Disk Map', homeTip: 'Drives', homeTitle: 'What do you want to map?',
+    homeHint: 'Pick a drive or a folder, or drop a folder on the window.',
+    chooseFolder: 'Choose a folder…', chooseFolderSub: 'Map any folder', loadingDrives: 'Looking for drives…',
+    backTo: 'Back to the map', driveFree: (free, total) => `${free} free of ${total}`,
+    driveTypes: { fixed: 'Local disk', removable: 'Removable disk', network: 'Network drive', cdrom: 'CD/DVD drive', ram: 'RAM disk' },
+    scanningTitle: 'Reading', rescanningTitle: 'Reading again', foundFiles: 'files', foundFolders: 'folders',
+    foundSize: 'on disk', stop: 'Stop', starting: 'Starting…',
+    duration: ms => {
+      const s = Math.round(ms / 1000);
+      if (ms < 9950) return `${(ms / 1000).toFixed(1)} s`;
+      return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+    },
+    onDisk: 'On disk', fileSize: 'File size',
+    modeTip: 'On disk: the space files take, cluster by cluster: what deleting them frees. File size: how long they are.',
+    rescanAll: 'Read it all again (F5)', togglePanel: 'Show or hide the side panel', settings: 'Settings',
+    contents: 'Contents', types: 'File types',
+    files: (s, n) => n === 1 ? '1 file' : `${s} files`,
+    smallItems: (s, n) => n === 1 ? '1 small item' : `${s} small items`,
+    emptyFolder: 'Nothing here takes any space.',
+    openFolder: 'Open folder', showInFolder: 'Show in folder', zoomIn: 'Zoom in', zoomOut: 'Up one level',
+    rescanFolder: 'Read this folder again', copyPath: 'Copy path', properties: 'Properties',
+    ofView: p => `${p} of this view`, ofScan: (p, where) => `${p} of ${where}`,
+    driveUse: (used, total, free) => `${used} used of ${total} · ${free} free`,
+    noExt: '(no extension)', otherTypes: 'All other types',
+    cats: { document: 'Documents', program: 'Programs', code: 'Code', archive: 'Archives & disk images', image: 'Images',
+      audio: 'Audio', video: 'Video', game: 'Game data', other: 'Other' },
+    notOpened: 'Too many items to draw here: zoom in to see them',
+    deniedFolder: "Couldn't be read: access denied", pendingFolder: "Not read: the scan was stopped",
+    deniedNote: (s, n) => n === 1 ? "1 folder couldn't be read" : `${s} folders couldn't be read`,
+    runAsAdmin: 'Run as administrator', stoppedNote: "Stopped early: some folders weren't read",
+    scanError: (p, e) => `Couldn't read ${p}: ${e}`, readIn: t => `read in ${t}`,
+    theme: 'Theme', themeSystem: 'Use system setting', themeDark: 'Dark', themeLight: 'Light',
+    language: 'Language', langSystem: 'Use system setting', close: 'Close', version: v => `Version ${v}`,
+    howto: [
+      'Double-click a block: open it in Explorer (a file: its folder, with it selected)',
+      'Click a folder’s title, or scroll up over it: zoom in',
+      'Backspace, the mouse’s back button, or scroll down: up one level',
+      'Right-click a block: more, such as reading a folder again after you delete things',
+      'Point at a file type in the side panel: see where those files are',
+    ],
+  },
+  'zh-TW': {
+    appName: '磁碟地圖', homeTip: '磁碟機', homeTitle: '要看哪裡的空間？',
+    homeHint: '選一個磁碟機或資料夾，也可以把資料夾拖進視窗。',
+    chooseFolder: '選擇資料夾…', chooseFolderSub: '分析任一資料夾', loadingDrives: '正在尋找磁碟機…',
+    backTo: '回到地圖', driveFree: (free, total) => `可用 ${free}，共 ${total}`,
+    driveTypes: { fixed: '本機磁碟', removable: '卸除式磁碟', network: '網路磁碟機', cdrom: 'CD/DVD 光碟機', ram: 'RAM 磁碟' },
+    scanningTitle: '讀取中', rescanningTitle: '重新讀取中', foundFiles: '個檔案', foundFolders: '個資料夾',
+    foundSize: '已佔用', stop: '停止', starting: '準備中…',
+    duration: ms => {
+      const s = Math.round(ms / 1000);
+      if (ms < 9950) return `${(ms / 1000).toFixed(1)} 秒`;
+      return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${String(s % 60).padStart(2, '0')} 秒`;
+    },
+    onDisk: '佔用空間', fileSize: '檔案大小',
+    modeTip: '佔用空間：檔案實際佔掉的磁碟空間，也就是刪掉後能空出來的量。檔案大小：檔案本身的長度。',
+    rescanAll: '全部重新讀取 (F5)', togglePanel: '顯示或隱藏側邊欄', settings: '設定',
+    contents: '項目', types: '檔案類型',
+    files: s => `${s} 個檔案`,
+    smallItems: s => `${s} 個小項目`,
+    emptyFolder: '這裡沒有佔用空間的東西。',
+    openFolder: '開啟資料夾', showInFolder: '在資料夾中顯示', zoomIn: '放大', zoomOut: '回上一層',
+    rescanFolder: '重新讀取這個資料夾', copyPath: '複製路徑', properties: '內容',
+    ofView: p => `佔這個畫面的 ${p}`, ofScan: (p, where) => `佔 ${where} 的 ${p}`,
+    driveUse: (used, total, free) => `已用 ${used}，共 ${total}，可用 ${free}`,
+    noExt: '（無副檔名）', otherTypes: '其他所有類型',
+    cats: { document: '文件', program: '程式', code: '程式碼', archive: '壓縮檔與映像檔', image: '圖片',
+      audio: '音訊', video: '影片', game: '遊戲資料', other: '其他' },
+    notOpened: '項目太多畫不下：放大才看得到',
+    deniedFolder: '無法讀取：存取被拒', pendingFolder: '沒讀到：讀取已停止',
+    deniedNote: s => `${s} 個資料夾無法讀取`,
+    runAsAdmin: '以系統管理員身分執行', stoppedNote: '已提前停止：有些資料夾沒讀到',
+    scanError: (p, e) => `無法讀取 ${p}：${e}`, readIn: t => `花了 ${t}`,
+    theme: '佈景主題', themeSystem: '跟隨系統', themeDark: '深色', themeLight: '淺色',
+    language: '語言', langSystem: '跟隨系統', close: '關閉', version: v => `版本 ${v}`,
+    howto: [
+      '雙擊方塊：在檔案總管開啟（檔案則開啟所在的資料夾並選取它）',
+      '點資料夾的標題，或在它上面往上捲：放大',
+      'Backspace、滑鼠的上一頁鍵，或往下捲：回上一層',
+      '在方塊上按右鍵：更多操作，例如刪掉東西後重新讀取資料夾',
+      '滑鼠移到側邊欄的檔案類型上：看這類檔案在哪裡',
+    ],
+  },
+};
+
+let uiLang = 'en';
+function setLanguage(l) { uiLang = Object.hasOwn(WORDS, l) ? l : 'en'; }
+// The words for `key` in the UI language, with `args` put in.
+function tr(key, ...args) {
+  const w = WORDS[uiLang][key];
+  return typeof w === 'function' ? w(...args) : w;
+}
+
+// ---- numbers ----
+const UNITS = ['KB', 'MB', 'GB', 'TB', 'PB'];
+// As Explorer counts: 1 KB is 1024 bytes, three significant digits.
+function formatSize(bytes) {
+  if (!(bytes >= 1024)) return `${Math.max(0, Math.round(bytes || 0))} B`;
+  let v = bytes / 1024, i = 0;
+  while (v >= 999.5 && i < UNITS.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(v >= 99.95 ? 0 : v >= 9.995 ? 1 : 2)} ${UNITS[i]}`;
+}
+function formatCount(n) { return Math.round(n || 0).toLocaleString('en-US'); }
+function formatPercent(part, whole) {
+  if (!(whole > 0)) return '';
+  const p = part / whole * 100;
+  if (p > 0 && p < 0.1) return '<0.1%';
+  return p < 9.95 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`;
+}
+
+// ---- file types ----
+// A file name's type: what follows its last dot, in lower case ('' for none). A leading dot, a
+// trailing one, or more than 12 characters or a space after it isn't one. scan.h's ExtOf agrees.
+function extOf(name) {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1 || name.length - dot - 1 > 12) return '';
+  const e = name.slice(dot + 1);
+  return e.includes(' ') ? '' : e.replace(/[A-Z]/g, c => c.toLowerCase());
+}
+
+// Eight kinds of file, each with a fixed color (the order of a validated categorical palette:
+// blue, orange, aqua, yellow, magenta, green, violet, red), and gray for the rest.
+const CATEGORIES = ['document', 'program', 'code', 'archive', 'image', 'audio', 'video', 'game', 'other'];
+const CAT_EXTS = {
+  document: 'pdf doc docx docm dot dotx xls xlsx xlsm xlsb ppt pptx pps ppsx odt ods odp rtf txt md markdown epub mobi ' +
+    'azw3 csv tsv tex pages key numbers one msg eml chm xps oxps',
+  program: 'exe dll sys msi msix msixbundle appx appxbundle msp so dylib lib a pdb ocx drv efi com scr cpl mui jar ' +
+    'apk xapk aab wasm node',
+  code: 'c h cpp hpp cc hh cxx cs java kt kts js mjs cjs jsx ts tsx py pyc pyi rb go rs php swift lua luau sh bash zsh ' +
+    'ps1 psm1 bat cmd vbs html htm css scss sass less json jsonc xml xaml yaml yml toml ini cfg conf sql vue svelte ' +
+    'ipynb gradle cmake mk r dart scala hs ex exs erl clj fs vb asm obj o class',
+  archive: 'zip rar 7z tar gz tgz bz2 tbz2 xz txz zst lz lz4 lzma cab iso img vhd vhdx vmdk vdi qcow2 wim esd swm dmg ' +
+    'pkg deb rpm',
+  image: 'jpg jpeg jpe jfif png gif bmp dib webp heic heif avif tif tiff raw cr2 cr3 crw nef nrw arw srf sr2 dng orf ' +
+    'rw2 raf pef psd psb ai eps svg ico icns tga dds exr hdr kra xcf jxl',
+  audio: 'mp3 flac wav wave aac m4a m4b ogg oga opus wma aiff aif aifc alac ape mid midi mka ac3 dts amr',
+  video: 'mp4 m4v mkv avi mov qt wmv webm flv f4v m2ts mts mpg mpeg mpe m2v vob ogv 3gp 3g2 rm rmvb asf divx',
+  game: 'pak vpk upk uasset umap uexp ucas utoc bundle assets resource ress unity3d bsa ba2 esp esm esl wad gcf rpf ' +
+    'forge sav pck big bnk wem',
+};
+const EXT_CAT = Object.create(null);
+for (const cat of Object.keys(CAT_EXTS)) for (const e of CAT_EXTS[cat].split(' ')) EXT_CAT[e] = cat;
+function categoryOf(ext) { return EXT_CAT[ext] || 'other'; }
+
+const CAT_COLORS = {
+  light: { document: '#257de0', program: '#f47230', code: '#00b894', archive: '#f2a600', image: '#ee7fac',
+    audio: '#008a17', video: '#6a4ce2', game: '#ec4647', other: '#a3a9b3' },
+  dark: { document: '#338ced', program: '#e76624', code: '#00a888', archive: '#d28e05', image: '#e24d8b',
+    audio: '#0aac23', video: '#9887ef', game: '#eb6263', other: '#6b717c' },
+};
+// The color of a name written on a category's fill: white, or near-black where white wouldn't read.
+function catInk(cat, dark) {
+  return !dark && (cat === 'archive' || cat === 'other') ? '#0b0b0b' : '#ffffff';
+}
+
+// The file types of a view summed by category, biggest first (types: [{e, s, c}], e "*" = the rest).
+function typesByCategory(types) {
+  const sums = new Map();
+  for (const t of types) {
+    const cat = t.e === '*' ? 'other' : categoryOf(t.e);
+    const x = sums.get(cat) || { cat, s: 0, c: 0 };
+    x.s += t.s;
+    x.c += t.c;
+    sums.set(cat, x);
+  }
+  return [...sums.values()].filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s || CATEGORIES.indexOf(a.cat) - CATEGORIES.indexOf(b.cat));
+}
+
+// ---- the treemap ----
+// Rectangles for `values` (all above 0, biggest first) filling x, y, w, h, each about square
+// (Bruls, Huizing and van Wijk's squarified layout): rows are laid along the shorter side, and a row
+// takes one more value while that makes its worst aspect ratio better.
+function squarify(values, x, y, w, h) {
+  const out = new Array(values.length);
+  let total = 0;
+  for (const v of values) total += v;
+  if (!(total > 0) || w <= 0 || h <= 0) {
+    for (let i = 0; i < values.length; i++) out[i] = { x, y, w: 0, h: 0 };
+    return out;
+  }
+  const scale = w * h / total;
+  const worst = (sum, min, max, side) => {
+    const s2 = sum * sum, w2 = side * side;
+    return Math.max(w2 * max / s2, s2 / (w2 * min));
+  };
+  let i = 0;
+  while (i < values.length) {
+    const side = Math.min(w, h);
+    let sum = values[i] * scale, min = sum, max = sum, ratio = worst(sum, min, max, side), j = i + 1;
+    while (j < values.length) {
+      const a = values[j] * scale, s = sum + a, mn = Math.min(min, a), mx = Math.max(max, a), r = worst(s, mn, mx, side);
+      if (r > ratio) break;
+      sum = s; min = mn; max = mx; ratio = r; j++;
+    }
+    if (j === values.length) sum = w * h;  // the last row takes all that's left, so rounding leaves no sliver
+    if (w >= h) {  // a column at the left
+      const cw = Math.min(w, sum / h);
+      let yy = y;
+      for (let k = i; k < j; k++) {
+        const rh = k === j - 1 ? y + h - yy : values[k] * scale / cw;
+        out[k] = { x, y: yy, w: cw, h: rh };
+        yy += rh;
+      }
+      x += cw; w -= cw;
+    } else {  // a row at the top
+      const rh = Math.min(h, sum / w);
+      let xx = x;
+      for (let k = i; k < j; k++) {
+        const cw = k === j - 1 ? x + w - xx : values[k] * scale / rh;
+        out[k] = { x: xx, y, w: cw, h: rh };
+        xx += cw;
+      }
+      y += rh; h -= rh;
+    }
+    i = j;
+  }
+  return out;
+}
+
+// The boxes to draw for a view (main.cpp's view JSON: {n, s, d?, f?, x?, k?, c?}), in drawing order:
+// a folder before what's in it. Each box: { x, y, w, h, node, depth, parent (box index, -1 for the
+// view itself), head (its title strip's height, or 0), open (what's in it is drawn) }.
+// The view's own box fills it all with no frame; a folder inside gets a one-pixel frame, and a
+// title strip when there's room; neighbours keep a GAP between them.
+function layoutTree(root, w, h) {
+  const boxes = [];
+  const place = (node, x, y, bw, bh, depth, parent) => {
+    const self = boxes.length;
+    const box = { x, y, w: bw, h: bh, node, depth, parent, head: 0, open: false };
+    boxes.push(box);
+    if (!node.c || !node.c.length) return;
+    let ix = x, iy = y, iw = bw, ih = bh;
+    if (depth > 0) {
+      if (bw < 8 || bh < 8) return;  // too small to show what's inside
+      if (bw >= 40 && bh >= HEAD + 16) box.head = HEAD;
+      ix += 1; iw -= 2;
+      iy += box.head || 1; ih -= (box.head || 1) + 1;
+    }
+    const kids = node.c.filter(k => k.s > 0).sort((a, b) => b.s - a.s);
+    if (!kids.length || iw < 1 || ih < 1) return;
+    box.open = true;
+    const rects = squarify(kids.map(k => k.s), ix, iy, iw, ih);
+    for (let k = 0; k < kids.length; k++) {
+      const r = rects[k], cw = r.w - GAP, ch = r.h - GAP;
+      if (cw >= 1 && ch >= 1) place(kids[k], r.x, r.y, cw, ch, depth + 1, self);
+    }
+  };
+  place(root, 0, 0, w, h, 0, -1);
+  return boxes;
+}
+
+// The deepest box at x, y (index), or -1. Boxes come in drawing order, where what's inside a folder
+// follows it and neighbours never overlap, so the last one holding the point is the deepest.
+function hitTest(boxes, x, y) {
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return i;
+  }
+  return -1;
+}
+
+// The ancestor of box i (itself included) right below the view, or -1.
+function topBoxOf(boxes, i) {
+  while (i > 0 && boxes[i].depth > 1) i = boxes[i].parent;
+  return i > 0 ? i : -1;
+}
+
+// The names from the view down to box i, the view itself not included.
+function boxNames(boxes, i) {
+  const names = [];
+  for (; i > 0; i = boxes[i].parent) names.push(boxes[i].node.n);
+  return names.reverse();
+}
+
+function joinPath(base, names) {
+  let p = base;
+  for (const n of names) {
+    if (!n) continue;
+    p += (p.endsWith('\\') ? '' : '\\') + n;
+  }
+  return p;
+}
+
+// How main.cpp finds what box i stands for: { dir: a folder's id, name: '' for that folder or a file
+// in it, folder: whether it's a folder that opens }. The small items stand for their folder.
+function boxTarget(boxes, i) {
+  const n = boxes[i].node;
+  if (n.d !== undefined) return { dir: n.d, name: '', folder: true };
+  const parent = boxes[boxes[i].parent].node;
+  return n.k !== undefined ? { dir: parent.d, name: '', folder: true } : { dir: parent.d, name: n.n, folder: false };
+}
+
+// `text` cut to fit `maxW` as `measure` measures it, with an ellipsis; '' if not even one character fits.
+function fitText(measure, text, maxW) {
+  if (maxW <= 0) return '';
+  if (measure(text) <= maxW) return text;
+  let lo = 0, hi = text.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (measure(text.slice(0, mid) + '…') <= maxW) lo = mid; else hi = mid - 1;
+  }
+  return lo ? text.slice(0, lo) + '…' : '';
+}
+
+// ---------- page ----------
+
+const $ = id => document.getElementById(id);
+const mapCanvas = $('map'), ovCanvas = $('overlay'), mapwrap = $('mapwrap'), tipEl = $('tip'), menuEl = $('menu');
+const mapCtx = mapCanvas.getContext('2d', { alpha: false }), ovCtx = ovCanvas.getContext('2d');
+
+const S = {
+  settings: { ...DEFAULTS }, version: '', winLang: 'en',
+  screen: 'home',
+  drives: [], drivesDone: false, homeError: '',
+  scan: null,      // the last finished scan: { root, size, alloc, files, dirs, denied, pending, ms, stopped, volTotal, volFree }
+  scanning: null,  // the scan going on: { dir, path, used, files, dirs, alloc, ms, current }
+  view: null,      // the folder shown: { dir, path, trail: [{n, d}], root, denied, pending, types }
+};
+let boxes = [], boxOf = new Map(), hover = -1, selected = -1, hiExt = null, palette = null;
+let viewSeq = 0, fetchedArea = 0;
+
+// ---- talking to main.cpp ----
+// To it: one string, a verb and its fields on separate lines. From it: JSON, either { type: ... }
+// or { re: <request number> } answering call().
+const wv = window.chrome && window.chrome.webview;
+function send(...parts) {
+  if (wv) wv.postMessage(parts.join('\n'));
+  else fakeHost(parts);
+}
+let reqSeq = 0;
+const waiting = new Map();
+function call(verb, ...fields) {
+  const id = String(++reqSeq);
+  return new Promise(resolve => { waiting.set(id, resolve); send(verb, id, ...fields); });
+}
+function onHost(d) {
+  if (d.re) {
+    const done = waiting.get(d.re);
+    waiting.delete(d.re);
+    if (done) done(d);
+    return;
+  }
+  switch (d.type) {
+    case 'init': init(d); break;
+    case 'drives': S.drives = d.drives; S.drivesDone = d.done; if (S.screen === 'home') renderHome(); break;
+    case 'scanning': onScanning(d); break;
+    case 'progress': onProgress(d); break;
+    case 'scanned': onScanned(d); break;
+    case 'scan-error': onScanError(d); break;
+  }
+}
+if (wv) wv.addEventListener('message', e => onHost(e.data));
+
+// Opened in a browser (to look at the page): a stand-in for main.cpp with a made-up drive D:.
+const fake = { dirs: [] };
+function fakeTree() {
+  if (fake.dirs.length) return;
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const exts = ['mp4', 'mkv', 'jpg', 'png', 'zip', 'iso', 'exe', 'dll', 'pdf', 'docx', 'js', 'py', 'mp3', 'flac', 'pak',
+    'dat', 'log', 'bin', 'psd', 'vhdx'];
+  const names = ['Games', 'Videos', 'Photos', 'Projects', 'Backups', 'Music', 'Downloads', 'Steam', 'Work', 'Archive',
+    'Movies', 'Assets', 'Builds', 'Library', 'Cache'];
+  const make = (name, depth, parent) => {
+    const d = { n: name, d: fake.dirs.length, c: [], parent };
+    fake.dirs.push(d);
+    const files = 2 + Math.floor(rnd() * (depth ? 14 : 4));
+    for (let i = 0; i < files; i++) {
+      const e = exts[Math.floor(rnd() * exts.length)];
+      d.c.push({ n: `${['clip', 'data', 'scene', 'setup', 'photo', 'track', 'level'][i % 7]}_${i}.${e}`,
+        s: Math.floor(rnd() ** 3 * 6e9) + 4096 });
+    }
+    if (rnd() < 0.7) d.c.push({ n: '', s: Math.floor(rnd() * 3e8), k: 20 + Math.floor(rnd() * 900) });
+    const subs = depth === 0 ? 8 : depth < 3 ? Math.floor(rnd() * 5) : 0;
+    for (let i = 0; i < subs; i++) d.c.push(make(names[(depth * 5 + i * 3) % names.length] + (depth ? ` ${i + 1}` : ''), depth + 1, d));
+    d.s = d.c.reduce((a, k) => a + k.s, 0);
+    d.f = d.c.reduce((a, k) => a + (k.d !== undefined ? k.f : k.k || 1), 0);
+    return d;
+  };
+  make('', 0, null);
+}
+function fakeHost([verb, req, ...rest]) {
+  const answer = (d, ms = 0) => setTimeout(() => onHost(d), ms);
+  fakeTree();
+  const pathOf = d => d.parent ? joinPath(pathOf(d.parent), [d.n]) : 'D:\\';
+  const totals = r => ({ size: r.s, alloc: r.s, files: r.f, dirs: fake.dirs.length - 1, denied: 3, pending: 0 });
+  if (verb === 'ready') answer({ type: 'init', version: 'dev', winLang: 'en', state: '', path: '', again: null });
+  else if (verb === 'drives') answer({ type: 'drives', done: true, drives: [
+    { root: 'C:\\', label: '', type: 'fixed', fs: 'NTFS', total: 512e9, free: 41e9 },
+    { root: 'D:\\', label: 'Data', type: 'fixed', fs: 'NTFS', total: 2e12, free: 1.1e12 },
+    { root: 'E:\\', label: 'USB', type: 'removable', fs: 'exFAT', total: 64e9, free: 60e9 },
+    { root: 'Z:\\', label: 'nas', type: 'network', fs: 'NTFS', total: 8e12, free: 3e12 }] });
+  else if (verb === 'scan' || verb === 'rescan') {
+    const dir = verb === 'rescan' ? Number(req) : 0, d = fake.dirs[dir];
+    answer({ type: 'scanning', dir, path: pathOf(d), used: 0.9e12 });
+    answer({ type: 'progress', files: 123456, dirs: 4567, alloc: 0.41e12, ms: 12000, current: 'D:\\Games\\Steam\\steamapps' }, 30);
+    answer({ type: 'scanned', dir, path: pathOf(d), root: 'D:\\', ms: 42000, stopped: false, ...totals(fake.dirs[0]),
+      volTotal: 2e12, volFree: 1.1e12 }, 60);
+  } else if (verb === 'view') {
+    const d = fake.dirs[Number(rest[0])];
+    const trail = [];
+    for (let x = d; x; x = x.parent) trail.unshift({ n: x.parent ? x.n : 'D:\\', d: x.d });
+    const root = JSON.parse(JSON.stringify(d, (k, v) => k === 'parent' ? undefined : v));
+    root.n = '';
+    answer({ re: req, path: pathOf(d), trail, root, denied: 0, pending: 0 });
+  } else if (verb === 'types') {
+    const sums = new Map();
+    const walk = d => { for (const k of d.c) if (k.d !== undefined) walk(k); else if (k.k === undefined) {
+      const e = extOf(k.n), x = sums.get(e) || { e, s: 0, c: 0 }; x.s += k.s; x.c++; sums.set(e, x); } };
+    walk(fake.dirs[Number(rest[0])]);
+    answer({ re: req, types: [...sums.values()].sort((a, b) => b.s - a.s) });
+  } else if (verb === 'pick') answer({ re: req, cancelled: true });
+}
+
+// ---- start ----
+function init(d) {
+  S.version = d.version;
+  S.admin = !!d.admin;
+  S.winLang = d.winLang === 'zh-TW' ? 'zh-TW' : 'en';
+  let saved = null;
+  try { saved = JSON.parse(d.state || 'null'); } catch { saved = null; }
+  S.settings = cleanSettings(saved);
+  applyTheme();
+  applyLanguage();
+  applyPanel();
+  document.documentElement.classList.add('ready');
+  if (d.again) { if (d.again.type === 'scanning') onScanning(d.again); else onScanned(d.again); }
+  else if (d.path) startScan(d.path);
+  else goHome();
+}
+
+function saveSettings() { send('state', JSON.stringify(S.settings)); }
+
+function showScreen(name) {
+  S.screen = name;
+  $('home').hidden = name !== 'home';
+  $('mapview').hidden = !(name === 'map' || (name === 'scanning' && S.view));
+  $('scanning').hidden = name !== 'scanning';
+  $('scanning').classList.toggle('over', name === 'scanning' && !!S.view);
+  const onMap = name === 'map';
+  for (const id of ['mode', 'rescan-btn', 'panel-btn']) $(id).hidden = !onMap;
+  $('home-btn').hidden = name === 'scanning';  // one scan at a time: Stop first
+  $('crumbs').hidden = $('view-size').hidden = !(onMap || (name === 'scanning' && S.view));
+  closeMenu();
+  hideTip();
+  updateTitle();
+  updateStatus();
+}
+
+function updateTitle() {
+  let t = tr('appName');
+  if (S.screen === 'scanning' && S.scanning) t = `${tr(S.scanning.dir ? 'rescanningTitle' : 'scanningTitle')} ${S.scanning.path} - ${t}`;
+  else if (S.screen === 'map' && S.view) t = `${S.view.trail[S.view.trail.length - 1].n} - ${t}`;
+  document.title = t;
+  send('title', t);
+}
+
+// ---- home: drives ----
+function goHome() {
+  S.homeError = '';
+  showScreen('home');
+  renderHome();
+  send('drives');
+}
+
+const DRIVE_ICONS = { fixed: '\uEDA2', removable: '\uE88E', network: '\uE8CE', cdrom: '\uE958', ram: '\uE950' };
+function renderHome() {
+  const cards = $('cards');
+  cards.textContent = '';
+  const card = (icon, title, sub, onClick, used, total) => {
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.tabIndex = -1;
+    const ic = document.createElement('span');
+    ic.className = 'ico';
+    ic.textContent = icon;
+    const t = document.createElement('span');
+    t.className = 'title';
+    t.textContent = title;
+    b.append(ic, t);
+    if (total > 0) {
+      const m = document.createElement('div');
+      m.className = 'meter' + (total - used < total * 0.1 ? ' low' : '');
+      const i = document.createElement('i');
+      i.style.width = `${Math.min(100, used / total * 100)}%`;
+      m.append(i);
+      b.append(m);
+    }
+    const s = document.createElement('span');
+    s.className = 'sub';
+    s.textContent = sub;
+    b.append(s);
+    b.addEventListener('click', onClick);
+    cards.append(b);
+  };
+  if (S.scan && S.view) {
+    card('\uE72B', tr('backTo'), S.view.path, () => showScreen('map'));
+  }
+  for (const d of S.drives) {
+    const letter = d.root.replace(/\\$/, '');
+    const title = `${d.label || tr('driveTypes')[d.type] || ''} (${letter})`;
+    const sub = d.total > 0 ? tr('driveFree', formatSize(d.free), formatSize(d.total)) : tr('driveTypes')[d.type];
+    card(DRIVE_ICONS[d.type] || DRIVE_ICONS.fixed, title, sub, () => startScan(d.root), d.total - d.free, d.total);
+  }
+  card('\uE8B7', tr('chooseFolder'), tr('chooseFolderSub'), pickFolder);
+  if (!S.drivesDone && !S.drives.length) {
+    const l = document.createElement('div');
+    l.className = 'loading';
+    l.textContent = tr('loadingDrives');
+    cards.prepend(l);
+  }
+  $('home-error').hidden = !S.homeError;
+  $('home-error').textContent = S.homeError;
+}
+
+async function pickFolder() {
+  const r = await call('pick');
+  if (r.path) startScan(r.path);
+}
+
+// ---- scanning ----
+function startScan(path) {
+  S.homeError = '';
+  send('scan', path);
+}
+
+function onScanning(d) {
+  S.scanning = { dir: d.dir, path: d.path, used: d.used || 0, files: 0, dirs: 0, alloc: 0, ms: 0, current: '' };
+  if (!d.dir) { S.view = null; S.scan = null; boxes = []; }
+  showScreen('scanning');
+  renderScanning();
+}
+
+function onProgress(d) {
+  if (!S.scanning) onScanning({ dir: 0, path: '', used: 0 });
+  Object.assign(S.scanning, { files: d.files, dirs: d.dirs, alloc: d.alloc, ms: d.ms, current: d.current });
+  renderScanning();
+}
+
+function renderScanning() {
+  const s = S.scanning;
+  if (!s) return;
+  $('scan-title').textContent = tr(s.dir ? 'rescanningTitle' : 'scanningTitle');
+  $('scan-path').textContent = s.path;
+  $('scan-files').textContent = formatCount(s.files);
+  $('scan-dirs').textContent = formatCount(s.dirs);
+  $('scan-size').textContent = formatSize(s.alloc);
+  $('scan-current').textContent = s.current || tr('starting');
+  $('scan-time').textContent = tr('duration', s.ms);
+  const bar = $('scan-bar');
+  bar.classList.toggle('unknown', !s.used);
+  bar.firstElementChild.style.width = s.used ? `${Math.min(99, s.alloc / s.used * 100)}%` : '';
+}
+
+function onScanned(d) {
+  S.scanning = null;
+  S.scan = { root: d.root, size: d.size, alloc: d.alloc, files: d.files, dirs: d.dirs, denied: d.denied,
+    pending: d.pending, ms: d.ms, stopped: d.stopped, volTotal: d.volTotal, volFree: d.volFree };
+  const v = S.view;
+  if (!d.dir || !v) openView(0);
+  // The folder read again keeps its id; the ones under it got new ones.
+  else if (v.trail.some(t => t.d === d.dir)) openView(d.dir);
+  else openView(v.dir);
+}
+
+function onScanError(d) {
+  S.scanning = null;
+  const msg = tr('scanError', d.path, d.error);
+  if (S.view) { showScreen('map'); flashStatus(msg); }
+  else { S.homeError = msg; showScreen('home'); renderHome(); send('drives'); }
+}
+
+// ---- the view ----
+function mapSize() { return { w: mapwrap.clientWidth, h: mapwrap.clientHeight }; }
+
+async function openView(dir) {
+  if (S.screen !== 'map') showScreen('map');  // measured below: it must be showing
+  const seq = ++viewSeq, { w, h } = mapSize(), area = Math.max(1, Math.round(w * h));
+  const [v, t] = await Promise.all([
+    call('view', dir, S.settings.mode, MIN_AREA, area, MAX_NODES),
+    call('types', dir, S.settings.mode),
+  ]);
+  if (seq !== viewSeq || v.busy) return;
+  if (v.missing) { if (dir) openView(0); return; }
+  fetchedArea = area;
+  S.view = { dir, path: v.path, trail: v.trail, root: v.root, denied: v.denied, pending: v.pending, types: t.types || [] };
+  hover = selected = -1;
+  hiExt = null;
+  hideTip();
+  relayout();
+  renderCrumbs();
+  renderSide();
+  updateStatus();
+  updateTitle();
+}
+
+function zoomTo(dir) { if (S.view && dir !== undefined && dir !== S.view.dir) openView(dir); }
+function zoomOut() {
+  const t = S.view && S.view.trail;
+  if (t && t.length > 1) openView(t[t.length - 2].d);
+}
+
+function sizeCanvases() {
+  const dpr = devicePixelRatio || 1, { w, h } = mapSize();
+  for (const c of [mapCanvas, ovCanvas]) {
+    c.width = Math.max(1, Math.round(w * dpr));
+    c.height = Math.max(1, Math.round(h * dpr));
+    c.style.width = `${w}px`;
+    c.style.height = `${h}px`;
+  }
+}
+
+function relayout() {
+  sizeCanvases();
+  const { w, h } = mapSize();
+  boxes = S.view ? layoutTree(S.view.root, w, h) : [];
+  boxOf = new Map(boxes.map((b, i) => [b.node, i]));
+  if (hover >= boxes.length) hover = -1;
+  if (selected >= boxes.length) selected = -1;
+  $('empty').hidden = !S.view || boxes.length > 1;
+  drawMap();
+  drawOverlay();
+}
+
+let refetchTimer = 0;
+new ResizeObserver(() => {
+  if (S.screen !== 'map' || !S.view) return;
+  const sel = selected >= 0 ? boxes[selected].node : null;
+  relayout();
+  if (sel) { selected = boxOf.has(sel) ? boxOf.get(sel) : -1; drawOverlay(); }
+  // Much more room than the view was cut for: ask again for the finer detail.
+  clearTimeout(refetchTimer);
+  refetchTimer = setTimeout(() => {
+    const { w, h } = mapSize();
+    if (S.view && w * h > fetchedArea * 1.3) openView(S.view.dir);
+  }, 400);
+}).observe(mapwrap);
+// Moved to a screen with another scale: draw again, sharp.
+(function watchScale() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => {
+    if (S.view) relayout();
+    watchScale();
+  }, { once: true });
+})();
+
+// ---- drawing ----
+function readPalette() {
+  const cs = getComputedStyle(document.documentElement), v = name => cs.getPropertyValue(name).trim();
+  const dark = !document.documentElement.classList.contains('light');
+  palette = {
+    dark, gap: v('--map-gap'), body: v('--map-body'), body2: v('--map-body-2'), head: v('--map-head'), head2: v('--map-head-2'),
+    folder: v('--map-folder'), group: v('--map-group'), hatch: v('--map-hatch'), dim: v('--map-dim'),
+    ink: v('--ink'), muted: v('--muted'), cat: CAT_COLORS[dark ? 'dark' : 'light'], pattern: null,
+  };
+}
+
+function hatchPattern(ctx, dpr) {
+  if (palette.pattern && palette.patternDpr === dpr) return palette.pattern;
+  const n = Math.max(6, Math.round(7 * dpr)), c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  g.fillStyle = palette.group;
+  g.fillRect(0, 0, n, n);
+  g.strokeStyle = palette.hatch;
+  g.lineWidth = Math.max(1, dpr);
+  g.beginPath();
+  g.moveTo(-1, n + 1); g.lineTo(n + 1, -1);
+  g.moveTo(-1, 1); g.lineTo(1, -1);
+  g.moveTo(n - 1, n + 1); g.lineTo(n + 1, n - 1);
+  g.stroke();
+  palette.pattern = ctx.createPattern(c, 'repeat');
+  palette.patternDpr = dpr;
+  return palette.pattern;
+}
+
+function catOfNode(n) {
+  if (n.cat === undefined) n.cat = categoryOf(extOf(n.n));
+  return n.cat;
+}
+
+const FONT = '"Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", sans-serif';
+function drawMap() {
+  const ctx = mapCtx, dpr = devicePixelRatio || 1, P = palette;
+  const px = v => Math.round(v * dpr);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = P.gap;
+  ctx.fillRect(0, 0, mapCanvas.width, mapCanvas.height);
+  if (!S.view) return;
+  const pattern = hatchPattern(ctx, dpr);
+  for (let i = 1; i < boxes.length; i++) {
+    const b = boxes[i], n = b.node;
+    const x0 = px(b.x), y0 = px(b.y), x1 = px(b.x + b.w), y1 = px(b.y + b.h);
+    if (x1 <= x0 || y1 <= y0) continue;
+    if (n.k !== undefined) ctx.fillStyle = pattern;
+    else if (n.d !== undefined) ctx.fillStyle = b.open ? (b.depth % 2 ? P.body : P.body2) : P.folder;
+    else ctx.fillStyle = P.cat[catOfNode(n)];
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    if (b.head) {
+      ctx.fillStyle = b.depth % 2 ? P.head : P.head2;
+      ctx.fillRect(x0, y0, x1 - x0, px(b.y + b.head) - y0);
+    }
+  }
+  // Words where they fit: folder titles, then names in blocks big enough.
+  const normal = `${12 * dpr}px ${FONT}`, strong = `600 ${12 * dpr}px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  let labels = 0;
+  for (let i = 1; i < boxes.length && labels < 1500; i++) {
+    const b = boxes[i], n = b.node, pad = 5 * dpr;
+    if (b.head) {
+      const size = formatSize(n.s), room = b.w * dpr - 2 * pad;
+      ctx.font = normal;
+      const sizeW = ctx.measureText(size).width;
+      ctx.font = strong;
+      const measure = t => ctx.measureText(t).width;
+      const name = fitText(measure, n.n, room - (room > sizeW + 40 * dpr ? sizeW + 8 * dpr : 0));
+      const y = px(b.y) + HEAD * dpr / 2;
+      ctx.fillStyle = P.ink;
+      ctx.fillText(name, px(b.x) + pad, y);
+      if (room > sizeW + 40 * dpr) {
+        ctx.font = normal;
+        ctx.fillStyle = P.muted;
+        ctx.fillText(size, px(b.x) + pad + measure(name) + 8 * dpr, y);
+      }
+      labels++;
+      continue;
+    }
+    if (b.open || b.w < 44 || b.h < 18) continue;
+    let name, ink;
+    if (n.k !== undefined) { name = tr('smallItems', formatCount(n.k), n.k); ink = P.muted; }
+    else if (n.d !== undefined) { name = n.n; ink = P.ink; }
+    else { name = n.n; ink = catInk(catOfNode(n), P.dark); }
+    ctx.font = n.d !== undefined ? strong : normal;
+    const measure = t => ctx.measureText(t).width;
+    const text = fitText(measure, name, b.w * dpr - 2 * pad);
+    if (!text) continue;
+    ctx.fillStyle = ink;
+    const twoLines = b.h >= 36;
+    ctx.fillText(text, px(b.x) + pad, px(b.y) + (twoLines ? 11 : b.h / 2) * dpr);
+    if (twoLines) {
+      ctx.font = normal;
+      ctx.globalAlpha = 0.8;
+      ctx.fillText(fitText(measure, formatSize(n.s), b.w * dpr - 2 * pad), px(b.x) + pad, px(b.y) + 27 * dpr);
+      ctx.globalAlpha = 1;
+    }
+    labels++;
+  }
+}
+
+function drawOverlay() {
+  const ctx = ovCtx, dpr = devicePixelRatio || 1, P = palette;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
+  if (!S.view) return;
+  const px = v => Math.round(v * dpr);
+  if (hiExt !== null) {  // everything dimmed but the files of one type
+    ctx.fillStyle = P.dim;
+    ctx.fillRect(0, 0, ovCanvas.width, ovCanvas.height);
+    for (const b of boxes) {
+      const n = b.node;
+      if (n.d === undefined && n.k === undefined && extOf(n.n) === hiExt)
+        ctx.clearRect(px(b.x), px(b.y), px(b.x + b.w) - px(b.x), px(b.y + b.h) - px(b.y));
+    }
+  }
+  const outline = (i, color, width) => {
+    const b = boxes[i], lw = width * dpr;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.strokeRect(px(b.x) + lw / 2, px(b.y) + lw / 2, px(b.x + b.w) - px(b.x) - lw, px(b.y + b.h) - px(b.y) - lw);
+  };
+  if (selected > 0) { outline(selected, P.gap, 4); outline(selected, P.ink, 2); }
+  if (hover > 0 && hover !== selected) outline(hover, P.ink, 1.5);
+}
+
+// ---- pointing at the map ----
+function pointAt(e) {
+  const r = ovCanvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function inHead(i, y) { const b = boxes[i]; return b && b.head && y < b.y + b.head; }
+
+function displayPath(i) {
+  const n = boxes[i].node, names = boxNames(boxes, i);
+  if (n.k !== undefined) names.pop();
+  return joinPath(S.view.path, names);
+}
+
+function describe(i) {
+  const n = boxes[i].node;
+  const name = n.k !== undefined ? tr('smallItems', formatCount(n.k), n.k) : n.n;
+  return { name, size: formatSize(n.s), share: formatPercent(n.s, S.view.root.s) };
+}
+
+function setHover(i) {
+  if (i === hover) return;
+  hover = i;
+  drawOverlay();
+  updateStatus();
+  for (const r of document.querySelectorAll('#list .row.hot')) r.classList.remove('hot');
+}
+
+function showTip(i, x, y) {
+  if (i <= 0) return hideTip();
+  const n = boxes[i].node, d = describe(i);
+  tipEl.textContent = '';
+  const b = document.createElement('b');
+  b.textContent = d.name;
+  const line = (text, cls) => {
+    const r = document.createElement('div');
+    r.className = 'tip-line' + (cls ? ' ' + cls : '');
+    r.textContent = text;
+    tipEl.append(r);
+    return r;
+  };
+  tipEl.append(b);
+  line(`${d.size} · ${tr('ofView', d.share)}`);
+  if (n.d !== undefined) line(tr('files', formatCount(n.f), n.f), 'muted');
+  else if (n.k === undefined) {
+    const cat = catOfNode(n), ext = extOf(n.n), r = line('', 'muted'), sw = document.createElement('span');
+    sw.className = 'sw';
+    sw.style.background = palette.cat[cat];
+    r.append(sw, `${ext ? '.' + ext + ' · ' : ''}${tr('cats')[cat]}`);
+  }
+  if (n.x === 1) line(tr('deniedFolder'), 'warn');
+  else if (n.x === 2) line(tr('pendingFolder'), 'warn');
+  else if (n.d !== undefined && n.c === undefined && n.s > 0) line(tr('notOpened'), 'muted');
+  tipEl.hidden = false;
+  const W = mapwrap.clientWidth, H = mapwrap.clientHeight, tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
+  tipEl.style.left = `${x + 16 + tw > W ? Math.max(4, x - tw - 12) : x + 16}px`;
+  tipEl.style.top = `${y + 18 + th > H ? Math.max(4, y - th - 10) : y + 18}px`;
+}
+function hideTip() { tipEl.hidden = true; }
+
+ovCanvas.addEventListener('mousemove', e => {
+  if (!menuEl.hidden) return;
+  const { x, y } = pointAt(e), i = hitTest(boxes, x, y);
+  setHover(i > 0 ? i : -1);
+  showTip(i, x, y);
+  ovCanvas.style.cursor = i > 0 && inHead(i, y) ? 'pointer' : '';
+});
+ovCanvas.addEventListener('mouseleave', () => { setHover(-1); hideTip(); });
+
+let zoomedAt = 0, pressed = -1;
+ovCanvas.addEventListener('mousedown', e => {
+  const { x, y } = pointAt(e);
+  if (e.detail === 1) pressed = hitTest(boxes, x, y);
+});
+ovCanvas.addEventListener('click', e => {
+  if (e.detail !== 1) return;
+  const { x, y } = pointAt(e), i = hitTest(boxes, x, y);
+  if (i > 0 && inHead(i, y)) {  // a folder's title: into it
+    zoomedAt = Date.now();
+    zoomTo(boxes[i].node.d);
+    return;
+  }
+  select(i > 0 ? i : -1);
+});
+ovCanvas.addEventListener('dblclick', () => {
+  if (Date.now() - zoomedAt < 600 || pressed <= 0 || pressed >= boxes.length) return;
+  openBox(pressed);
+});
+ovCanvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const { x, y } = pointAt(e), i = hitTest(boxes, x, y);
+  if (i > 0) select(i);
+  hideTip();
+  openMenu(i > 0 ? i : -1, e.clientX, e.clientY);
+});
+let wheelSum = 0, wheelAt = 0;
+ovCanvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (Date.now() - wheelAt < 350) return;
+  wheelSum += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+  if (Math.abs(wheelSum) < 50) return;
+  const up = wheelSum < 0;
+  wheelSum = 0;
+  wheelAt = Date.now();
+  if (!up) return zoomOut();
+  const { x, y } = pointAt(e), top = topBoxOf(boxes, hitTest(boxes, x, y));
+  if (top > 0 && boxes[top].node.d !== undefined && boxes[top].node.s > 0) zoomTo(boxes[top].node.d);
+}, { passive: false });
+addEventListener('mouseup', e => {
+  if (e.button === 3 && S.screen === 'map') { e.preventDefault(); zoomOut(); }
+});
+
+function select(i) {
+  selected = i;
+  drawOverlay();
+  updateStatus();
+  for (const r of document.querySelectorAll('#list .row')) r.classList.toggle('sel', r.box !== undefined && r.box === i);
+}
+
+function openBox(i) {
+  const t = boxTarget(boxes, i);
+  send('open', t.dir, t.name);
+}
+
+// ---- context menu ----
+function openMenu(i, cx, cy) {
+  menuEl.textContent = '';
+  const item = (icon, label, fn) => {
+    const b = document.createElement('button');
+    b.tabIndex = -1;
+    const ic = document.createElement('span');
+    ic.className = 'ico';
+    ic.textContent = icon;
+    b.append(ic, label);
+    b.addEventListener('click', () => { closeMenu(); fn(); });
+    menuEl.append(b);
+  };
+  const sep = () => { if (menuEl.lastChild && menuEl.lastChild.tagName !== 'HR') menuEl.append(document.createElement('hr')); };
+  if (i > 0) {
+    const n = boxes[i].node, t = boxTarget(boxes, i), isDir = n.d !== undefined;
+    if (isDir || n.k !== undefined) item('\uE838', tr('openFolder'), () => send('open', t.dir, ''));
+    else item('\uE838', tr('showInFolder'), () => send('open', t.dir, t.name));
+    if (isDir && n.s > 0) item('\uE8A3', tr('zoomIn'), () => zoomTo(n.d));
+    sep();
+    if (isDir) item('\uE72C', tr('rescanFolder'), () => send('rescan', n.d));
+    if (n.k === undefined) {
+      item('\uE8C8', tr('copyPath'), () => send('copy-path', t.dir, t.name));
+      item('\uE946', tr('properties'), () => send('properties', t.dir, t.name));
+    }
+  }
+  if (S.view && S.view.trail.length > 1) { sep(); item('\uE74A', tr('zoomOut'), zoomOut); }
+  if (!S.view || (i <= 0 && S.view.trail.length <= 1)) {
+    item('\uE72C', tr('rescanFolder'), () => send('rescan', S.view.dir));
+  }
+  if (menuEl.lastChild && menuEl.lastChild.tagName === 'HR') menuEl.lastChild.remove();
+  menuEl.hidden = false;
+  const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  menuEl.style.left = `${Math.min(cx, innerWidth - w - 4)}px`;
+  menuEl.style.top = `${Math.min(cy, innerHeight - h - 4)}px`;
+}
+function closeMenu() { menuEl.hidden = true; }
+addEventListener('mousedown', e => { if (!menuEl.hidden && !menuEl.contains(e.target)) closeMenu(); }, true);
+addEventListener('blur', closeMenu);
+
+// ---- top bar ----
+function renderCrumbs() {
+  const nav = $('crumbs');
+  nav.textContent = '';
+  if (!S.view) { $('view-size').textContent = ''; return; }
+  const t = S.view.trail;
+  t.forEach((c, k) => {
+    if (k) {
+      const s = document.createElement('span');
+      s.className = 'crumb-sep ico';
+      s.textContent = '\uE76C';
+      nav.append(s);
+    }
+    const b = document.createElement('button');
+    b.className = 'crumb' + (k === t.length - 1 ? ' here' : '');
+    b.tabIndex = -1;
+    b.textContent = c.n;
+    b.title = c.n;
+    b.addEventListener('click', () => zoomTo(c.d));
+    nav.append(b);
+  });
+  $('view-size').textContent = formatSize(S.view.root.s);
+}
+
+function renderModeButtons() {
+  for (const b of document.querySelectorAll('#mode button')) b.classList.toggle('on', b.dataset.mode === S.settings.mode);
+}
+
+function setMode(m) {
+  if (m === S.settings.mode) return;
+  S.settings.mode = m;
+  saveSettings();
+  renderModeButtons();
+  if (S.view) openView(S.view.dir);
+}
+
+function applyPanel() {
+  $('side').hidden = !S.settings.panel;
+  $('panel-btn').classList.toggle('on', S.settings.panel);
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === S.settings.tab);
+}
+
+// ---- side panel ----
+function renderSide() {
+  applyPanel();
+  const head = $('side-head'), list = $('list');
+  head.textContent = '';
+  list.textContent = '';
+  if (!S.view) return;
+  const v = S.view, total = v.root.s;
+  const div = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return d; };
+  if (S.settings.tab === 'contents') {
+    head.append(div('name', v.trail[v.trail.length - 1].n));
+    const scanTotal = S.scan ? S.scan[S.settings.mode] : 0;
+    let sub = `${formatSize(total)} · ${tr('files', formatCount(v.root.f), v.root.f)}`;
+    if (v.trail.length > 1 && scanTotal) sub += ` · ${tr('ofScan', formatPercent(total, scanTotal), v.trail[0].n)}`;
+    head.append(div('sub', sub));
+    if (v.trail.length === 1 && S.scan && S.scan.volTotal && /^[A-Za-z]:\\$/.test(S.scan.root)) {
+      const used = S.scan.volTotal - S.scan.volFree, m = document.createElement('div');
+      m.className = 'meter' + (S.scan.volFree < S.scan.volTotal * 0.1 ? ' low' : '');
+      const i = document.createElement('i');
+      i.style.width = `${used / S.scan.volTotal * 100}%`;
+      m.append(i);
+      head.append(m, div('sub', tr('driveUse', formatSize(used), formatSize(S.scan.volTotal), formatSize(S.scan.volFree))));
+    }
+    const kids = (v.root.c || []).slice().sort((a, b) => b.s - a.s);
+    const shown = kids.slice(0, 400);
+    for (const n of shown) {
+      const row = document.createElement('div');
+      row.className = 'row' + (n.k !== undefined ? ' dim' : '');
+      const bi = boxOf.get(n);
+      if (bi !== undefined) row.box = bi;
+      let mark;
+      if (n.d !== undefined || n.k !== undefined) {
+        mark = document.createElement('span');
+        mark.className = 'ico';
+        mark.textContent = n.k !== undefined ? '\uE8B9' : '\uE8B7';
+      } else {
+        mark = document.createElement('span');
+        mark.className = 'sw';
+        mark.style.background = palette.cat[catOfNode(n)];
+      }
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = n.k !== undefined ? tr('smallItems', formatCount(n.k), n.k) : n.n;
+      nm.title = nm.textContent;
+      const sz = document.createElement('span');
+      sz.className = 'sz num';
+      sz.textContent = formatSize(n.s);
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      const fill = document.createElement('i');
+      fill.style.width = `${total ? n.s / total * 100 : 0}%`;
+      bar.append(fill);
+      row.append(mark, nm, sz, bar);
+      row.addEventListener('mouseenter', () => { if (row.box !== undefined) { hover = row.box; drawOverlay(); updateStatus(); } });
+      row.addEventListener('mouseleave', () => { if (hover === row.box) { hover = -1; drawOverlay(); updateStatus(); } });
+      row.addEventListener('click', () => { if (row.box !== undefined) select(row.box); });
+      row.addEventListener('dblclick', () => {
+        if (n.d !== undefined && n.s > 0) zoomTo(n.d);
+        else if (row.box !== undefined) openBox(row.box);
+      });
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        if (row.box !== undefined) { select(row.box); openMenu(row.box, e.clientX, e.clientY); }
+      });
+      list.append(row);
+    }
+    if (kids.length > shown.length) list.append(div('more', `+ ${formatCount(kids.length - shown.length)}`));
+  } else {
+    const cats = typesByCategory(v.types);
+    head.append(div('name', tr('types')));
+    const legend = document.createElement('div');
+    legend.className = 'legend';
+    for (const c of cats) {
+      const s = document.createElement('span'), sw = document.createElement('i'), em = document.createElement('em');
+      sw.className = 'sw';
+      sw.style.background = palette.cat[c.cat];
+      em.textContent = formatPercent(c.s, total);
+      s.append(sw, tr('cats')[c.cat], em);
+      legend.append(s);
+    }
+    head.append(legend);
+    for (const t of v.types) {
+      if (!(t.s > 0)) continue;
+      const row = document.createElement('div');
+      row.className = 'row';
+      const cat = t.e === '*' ? 'other' : categoryOf(t.e);
+      const sw = document.createElement('span');
+      sw.className = 'sw';
+      sw.style.background = palette.cat[cat];
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = t.e === '*' ? tr('otherTypes') : t.e ? '.' + t.e : tr('noExt');
+      const small = document.createElement('small');
+      small.textContent = tr('files', formatCount(t.c), t.c);
+      nm.append(small);
+      const sz = document.createElement('span');
+      sz.className = 'sz num';
+      sz.textContent = formatSize(t.s);
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      const fill = document.createElement('i');
+      fill.style.width = `${total ? t.s / total * 100 : 0}%`;
+      fill.style.background = palette.cat[cat];
+      bar.append(fill);
+      row.append(sw, nm, sz, bar);
+      if (t.e !== '*') {
+        row.addEventListener('mouseenter', () => { hiExt = t.e; drawOverlay(); });
+        row.addEventListener('mouseleave', () => { if (hiExt === t.e) { hiExt = null; drawOverlay(); } });
+      }
+      list.append(row);
+    }
+  }
+}
+
+// ---- status bar ----
+let flashTimer = 0, flashText = '';
+function flashStatus(text) {
+  flashText = text;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { flashText = ''; updateStatus(); }, 6000);
+  updateStatus();
+}
+
+function updateStatus() {
+  const left = $('status-left'), right = $('status-right');
+  right.textContent = '';
+  left.className = 'grow';
+  if (flashText) { left.textContent = flashText; left.className = 'grow warn'; }
+  else if (S.screen === 'map' && S.view) {
+    const i = hover > 0 ? hover : selected;
+    if (i > 0 && i < boxes.length) {
+      const d = describe(i), n = boxes[i].node;
+      let t = `${displayPath(i)} · ${d.size} · ${tr('ofView', d.share)}`;
+      if (n.k !== undefined) t = `${d.name} · ${t}`;
+      left.textContent = t;
+    } else {
+      left.textContent = `${S.view.path} · ${formatSize(S.view.root.s)} · ${tr('files', formatCount(S.view.root.f), S.view.root.f)}`;
+    }
+  } else left.textContent = '';
+  if (S.screen !== 'map' || !S.scan) return;
+  const sc = S.scan, span = (text, cls) => { const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; right.append(s); return s; };
+  if (sc.pending) span(tr('stoppedNote'), 'warn');
+  if (sc.denied) {
+    const s = span(tr('deniedNote', formatCount(sc.denied), sc.denied), 'warn');
+    if (!S.admin) {  // as administrator, more folders can be read
+      const b = document.createElement('button');
+      b.className = 'link';
+      b.tabIndex = -1;
+      b.textContent = tr('runAsAdmin');
+      b.addEventListener('click', () => send('elevate', sc.root));
+      s.append(' · ', b);
+    }
+  }
+  span(`${tr('files', formatCount(sc.files), sc.files)} · ${formatSize(sc[S.settings.mode])} · ${tr('readIn', tr('duration', sc.ms))}`, 'num');
+}
+
+// ---- theme, language, settings ----
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+darkQuery.addEventListener('change', () => { if (S.settings.theme === 'system') applyTheme(); });
+
+function applyTheme() {
+  const dark = S.settings.theme === 'dark' || (S.settings.theme === 'system' && darkQuery.matches);
+  document.documentElement.classList.toggle('light', !dark);
+  readPalette();
+  send('theme', dark ? 'dark' : 'light', getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim());
+  if (S.view) { drawMap(); drawOverlay(); renderSide(); }
+}
+
+// The page in the UI language: the words in the markup (data-t: its text, data-tip: its tooltip) and
+// everything drawn with words. main.cpp is told the setting, for its own.
+function applyLanguage() {
+  setLanguage(S.settings.lang === 'auto' ? S.winLang : S.settings.lang);
+  document.documentElement.lang = uiLang === 'zh-TW' ? 'zh-Hant-TW' : 'en';
+  for (const n of document.querySelectorAll('[data-t]')) n.textContent = tr(n.dataset.t);
+  for (const n of document.querySelectorAll('[data-tip]')) n.title = tr(n.dataset.tip);
+  const how = $('howto');
+  how.textContent = '';
+  for (const line of tr('howto')) { const li = document.createElement('li'); li.textContent = line; how.append(li); }
+  $('version').textContent = tr('version', S.version);
+  send('lang', S.settings.lang);
+  renderModeButtons();
+  if (S.screen === 'home') renderHome();
+  renderScanning();
+  if (S.view) { drawMap(); renderSide(); }
+  updateStatus();
+  updateTitle();
+}
+
+function setSetting(key, value) {
+  S.settings[key] = value;
+  if (key === 'theme') applyTheme(); else if (key === 'lang') applyLanguage();
+  saveSettings();
+}
+
+function openSettings() {
+  $('set-theme').value = S.settings.theme;
+  $('set-lang').value = S.settings.lang;
+  $('dialog-back').hidden = false;
+  $('dialog-close').focus();
+}
+function closeSettings() { $('dialog-back').hidden = true; ovCanvas.focus(); }
+
+// ---- controls ----
+$('home-btn').addEventListener('click', goHome);
+$('rescan-btn').addEventListener('click', () => { if (S.scan) startScan(S.scan.root); });
+$('panel-btn').addEventListener('click', () => { S.settings.panel = !S.settings.panel; saveSettings(); applyPanel(); });
+$('settings-btn').addEventListener('click', openSettings);
+$('scan-stop').addEventListener('click', () => send('stop'));
+for (const b of document.querySelectorAll('#mode button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => {
+  S.settings.tab = b.dataset.tab;
+  saveSettings();
+  hiExt = null;
+  drawOverlay();
+  renderSide();
+});
+$('set-theme').addEventListener('change', e => setSetting('theme', e.target.value));
+$('set-lang').addEventListener('change', e => setSetting('lang', e.target.value));
+$('dialog-close').addEventListener('click', closeSettings);
+$('dialog-back').addEventListener('mousedown', e => { if (e.target === $('dialog-back')) closeSettings(); });
+
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (!$('dialog-back').hidden) { if (k === 'Escape') { e.preventDefault(); closeSettings(); } return; }
+  if (k === 'Escape') {
+    if (!menuEl.hidden) closeMenu(); else if (selected > 0) select(-1);
+    e.preventDefault();
+    return;
+  }
+  if (S.screen === 'scanning') return;
+  if (k === 'F5') { e.preventDefault(); if (S.scan) startScan(S.scan.root); return; }
+  if (S.screen !== 'map') return;
+  if (k === 'Backspace' || (e.altKey && k === 'ArrowLeft')) { e.preventDefault(); zoomOut(); }
+  else if (k === 'Enter' && selected > 0) {
+    e.preventDefault();
+    const n = boxes[selected].node;
+    if (n.d !== undefined && n.s > 0) zoomTo(n.d); else openBox(selected);
+  } else if (e.ctrlKey && (k === 'c' || k === 'C') && selected > 0 && boxes[selected].node.k === undefined) {
+    e.preventDefault();
+    const t = boxTarget(boxes, selected);
+    send('copy-path', t.dir, t.name);
+  }
+});
+
+// A dropped folder is mapped; main.cpp gets its path (the page only gets a File object).
+addEventListener('dragover', e => {
+  if (e.dataTransfer && e.dataTransfer.types.includes('Files') && S.screen !== 'scanning') {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  }
+}, true);
+addEventListener('drop', e => {
+  if (!e.dataTransfer || !e.dataTransfer.types.includes('Files')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (wv && e.dataTransfer.files.length && S.screen !== 'scanning')
+    wv.postMessageWithAdditionalObjects('drop', Array.from(e.dataTransfer.files));
+}, true);
+
+readPalette();
+send('ready');
+</script>
+</body>
+</html>

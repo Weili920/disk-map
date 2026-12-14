@@ -1,0 +1,6 @@
+out/
+third_party/
+*.obj
+*.res
+*.exe
+*.pdb
