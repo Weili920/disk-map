@@ -28,6 +28,7 @@
   - `core.test.js` 裡從 vm context 拿到的陣列不是同一個 realm，比較用 `same()`
 - headless 截圖：沒有 `chrome.webview` 時頁面用 `fakeHost`（假的 D: 槽、固定亂數種子的樹），副本注入 `<script>` 在 `setTimeout` 裡呼叫 `startScan('D:\\')`、`setSetting(...)`、`openSettings()` 等造狀態
 - 實際 exe：命令列帶資料夾就直接掃，用 `PrintWindow` 截圖、`PostMessage(WM_CLOSE)` 關掉；測完刪掉 `%LOCALAPPDATA%\DiskMap`
+  - 點選、右鍵、滾輪、重新讀取、停止等操作用遠端除錯在頁面裡 `dispatchEvent`（做法見上層 CLAUDE.md）：在暫存資料夾建檔案、刪檔或加檔後重新讀取，檢查 `S`、`boxes` 和總量。v0.1 發布前這樣測過 29 項
   - `Start-Process` 傳 `"C:\"` 會變成 `C:"`（`\"` 是跳脫的引號）：`CleanPath` 會去掉結尾的引號，測試時也可以直接傳 `C:`
 
 ## 慣例

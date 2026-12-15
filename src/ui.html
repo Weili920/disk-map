@@ -1221,16 +1221,15 @@ function openMenu(i, cx, cy) {
     else item('\uE838', tr('showInFolder'), () => send('open', t.dir, t.name));
     if (isDir && n.s > 0) item('\uE8A3', tr('zoomIn'), () => zoomTo(n.d));
     sep();
-    if (isDir) item('\uE72C', tr('rescanFolder'), () => send('rescan', n.d));
+    item('\uE72C', tr('rescanFolder'), () => send('rescan', t.dir));  // a file: the folder it is in
     if (n.k === undefined) {
       item('\uE8C8', tr('copyPath'), () => send('copy-path', t.dir, t.name));
       item('\uE946', tr('properties'), () => send('properties', t.dir, t.name));
     }
-  }
-  if (S.view && S.view.trail.length > 1) { sep(); item('\uE74A', tr('zoomOut'), zoomOut); }
-  if (!S.view || (i <= 0 && S.view.trail.length <= 1)) {
+  } else if (S.view) {  // a gap: the folder shown
     item('\uE72C', tr('rescanFolder'), () => send('rescan', S.view.dir));
   }
+  if (S.view && S.view.trail.length > 1) { sep(); item('\uE74A', tr('zoomOut'), zoomOut); }
   if (menuEl.lastChild && menuEl.lastChild.tagName === 'HR') menuEl.lastChild.remove();
   menuEl.hidden = false;
   const w = menuEl.offsetWidth, h = menuEl.offsetHeight;

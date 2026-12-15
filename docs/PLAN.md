@@ -21,7 +21,7 @@ folder again after cleaning it up.
 - Not followed: junctions, symbolic links and mount points (so nothing is counted twice, and `C:\Users\All Users` isn't a second `ProgramData`). Cloud folders (OneDrive) are read; files only online take nothing on disk.
 - Hard links are counted once for each name they have (a known limitation: WinSxS looks bigger than it is).
 - **Folders that can't be read** (access denied) count as empty. The status bar says how many, with **Run as administrator**, which starts the app again elevated on the same folder (Windows asks first) and closes this window. Running elevated, the link isn't shown.
-- **Read again**: F5 or ⟳ reads the whole thing again. Right-click a folder › **Read this folder again** reads only that folder (after deleting things, say) and updates every total above it; the map stays where it was.
+- **Read again**: F5 or ⟳ reads the whole thing again. Right-click › **Read this folder again** reads only that folder (a file: the folder it is in; a gap between blocks: the folder shown), after deleting things, say, and updates every total above it; the map stays where it was.
 - One scan at a time: while reading, the home button is hidden.
 
 ### The map
@@ -33,7 +33,7 @@ folder again after cleaning it up.
 - **Click** a block to select it. **Double-click** opens it in Explorer: a folder opens; for a file, its folder opens with the file selected; small items open their folder.
 - **Zoom in**: click a folder's title strip, scroll up over a block (into the folder under the pointer, one level), Enter on a selected folder, double-click a folder in the side panel, right-click › Zoom in.
 - **Zoom out**: Backspace, Alt+Left, the mouse's back button, scroll down, right-click › Up one level, or a folder in the breadcrumbs at the top (each part of the path, from the scanned folder down).
-- **Right-click** a block: Open folder (a file: Show in folder), Zoom in, Read this folder again, Copy path, Properties (Windows' properties dialog), Up one level. Ctrl+C copies the selected item's path.
+- **Right-click** a block: Open folder (a file: Show in folder), Zoom in, Read this folder again, Copy path, Properties (Windows' properties dialog), Up one level. Between blocks: Read this folder again, Up one level. Ctrl+C copies the selected item's path.
 - Esc closes the menu, or clears the selection.
 
 ### Colors
